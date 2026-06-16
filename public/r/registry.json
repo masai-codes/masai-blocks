@@ -509,6 +509,39 @@
           "type": "registry:block"
         }
       ]
+    },
+    {
+      "name": "meeting-room",
+      "type": "registry:block",
+      "title": "Meeting Room",
+      "description": "Meeting shell, participant video tiles, responsive grid, and control bar (mic/camera/leave). Optional `renderVideoSlot` for real `<video />` from the host.",
+      "dependencies": ["lucide-react"],
+      "files": [
+        {
+          "path": "registry/components/meeting-room/index.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/meeting-room.tsx",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/types.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/meeting-participant-tile.tsx",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/meeting-video-grid.tsx",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/meeting-controls-bar.tsx",
+          "type": "registry:block"
+        }
+      ]
     }
   ]
 }

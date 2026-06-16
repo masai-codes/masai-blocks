@@ -23,6 +23,10 @@ import { MasaiDrawerPlayground } from "@/app/components/masai-drawer-playground"
 import { MasaiTabsPlayground } from "@/app/components/masai-tabs-playground"
 import { RadioPlayground } from "@/app/components/radio-playground"
 import { ScrollingBannerPlayground } from "@/app/components/scrolling-banner-playground"
+import { MeetingControlsBarPlayground } from "@/app/components/meeting-controls-bar-playground"
+import { MeetingParticipantTilePlayground } from "@/app/components/meeting-participant-tile-playground"
+import { MeetingRoomPlayground } from "@/app/components/meeting-room-playground"
+import { MeetingVideoGridPlayground } from "@/app/components/meeting-video-grid-playground"
 import { TabNavbarPlayground } from "@/app/components/tab-navbar-playground"
 import { ToastPlayground } from "@/app/components/toast-playground"
 import { TooltipPlayground } from "@/app/components/tooltip-playground"
@@ -49,7 +53,7 @@ function HomeContent() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const activeSection = searchParams.get("component") ?? "club-card"
+  const activeSection = searchParams.get("component") ?? "meeting-room"
 
   const playgroundSections = useMemo(
     () => [
@@ -222,6 +226,36 @@ function HomeContent() {
         headingId: "tab-navbar-heading",
         description: "Icon + label row for mobile-style navigation with parent-controlled selection.",
         content: <TabNavbarPlayground />,
+      },
+      {
+        id: "meeting-participant-tile",
+        label: "Meeting Tile",
+        headingId: "meeting-participant-tile-heading",
+        description:
+          "Single participant tile: mock or real video slot, mic badge, name overlay, active-speaker ring.",
+        content: <MeetingParticipantTilePlayground />,
+      },
+      {
+        id: "meeting-video-grid",
+        label: "Meeting Grid",
+        headingId: "meeting-video-grid-heading",
+        description: "Responsive grid of MeetingParticipantTile rows from a participants array.",
+        content: <MeetingVideoGridPlayground />,
+      },
+      {
+        id: "meeting-controls-bar",
+        label: "Meeting Controls",
+        headingId: "meeting-controls-bar-heading",
+        description: "Mic, camera, and leave icon buttons with parent-controlled state.",
+        content: <MeetingControlsBarPlayground />,
+      },
+      {
+        id: "meeting-room",
+        label: "Meeting Room",
+        headingId: "meeting-room-heading",
+        description:
+          "Composite shell + grid + controls (what host apps target); sub-components above are building blocks.",
+        content: <MeetingRoomPlayground />,
       },
     ],
     []
