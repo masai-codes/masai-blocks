@@ -1,5 +1,4 @@
 export { MeetingControlsBar } from "./meeting-controls-bar"
-export { MeetingParticipantsList } from "./meeting-participants-list"
 export { MeetingParticipantTile } from "./meeting-participant-tile"
 export { MeetingRoom } from "./meeting-room"
 export { MeetingVideoGrid } from "./meeting-video-grid"
@@ -9,12 +8,12 @@ export { MEETING_ROLE_PERMISSIONS, resolveMeetingPermissions } from "./types"
 export type { IvsMeetingLiveProps } from "./ivs/ivs-meeting-live"
 export type {
   MeetingControlsBarProps,
+  MeetingFooterAction,
   MeetingParticipantIdentity,
   MeetingParticipantTileProps,
   MeetingParticipantTileView,
   MeetingPermissions,
   MeetingRole,
-  MeetingRosterParticipant,
   MeetingRoomProps,
   MeetingSessionConfig,
   MeetingVideoGridProps,

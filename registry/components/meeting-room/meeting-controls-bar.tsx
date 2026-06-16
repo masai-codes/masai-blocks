@@ -7,8 +7,7 @@ import {
   MicOff,
   MonitorOff,
   MonitorUp,
-  PhoneOff,
-  Users
+  PhoneOff
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -16,7 +15,7 @@ import { cn } from "@/lib/utils"
 import type { MeetingControlsBarProps } from "./types"
 
 const iconBtn =
-  "inline-flex size-11 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-800 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 disabled:pointer-events-none disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+  "inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-800 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 disabled:pointer-events-none disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
 
 export function MeetingControlsBar({
   micOn,
@@ -28,9 +27,8 @@ export function MeetingControlsBar({
   cameraDisabled,
   screenShareOn,
   onToggleScreenShare,
-  participantsOpen,
-  onToggleParticipants,
-  participantsCount,
+  screenShareDisabled,
+  actions,
   className,
 }: MeetingControlsBarProps) {
   return (
@@ -44,23 +42,31 @@ export function MeetingControlsBar({
     >
       <button
         type="button"
-        className={iconBtn}
+        className={cn(
+          iconBtn,
+          // aria-disabled (not the native attr) so the "not allowed" tooltip
+          // still shows on hover — see the screen-share button for rationale.
+          micDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
+        )}
         aria-pressed={micOn}
+        aria-disabled={micDisabled}
         aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
-        title={micDisabled ? "Microphone not allowed" : micOn ? "Mute" : "Unmute"}
-        onClick={onToggleMic}
-        disabled={micDisabled}
+        title={micDisabled ? "You are not allowed to use your microphone" : micOn ? "Mute" : "Unmute"}
+        onClick={micDisabled ? undefined : onToggleMic}
       >
         {micOn ? <Mic className="size-5" /> : <MicOff className="size-5" />}
       </button>
       <button
         type="button"
-        className={iconBtn}
+        className={cn(
+          iconBtn,
+          cameraDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
+        )}
         aria-pressed={cameraOn}
+        aria-disabled={cameraDisabled}
         aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
-        title={cameraDisabled ? "Camera not allowed" : cameraOn ? "Camera off" : "Camera on"}
-        onClick={onToggleCamera}
-        disabled={cameraDisabled}
+        title={cameraDisabled ? "You are not allowed to use your camera" : cameraOn ? "Camera off" : "Camera on"}
+        onClick={cameraDisabled ? undefined : onToggleCamera}
       >
         {cameraOn ? <Camera className="size-5" /> : <CameraOff className="size-5" />}
       </button>
@@ -69,43 +75,56 @@ export function MeetingControlsBar({
           type="button"
           className={cn(
             iconBtn,
-            screenShareOn &&
+            // Not the native `disabled` attr: that sets pointer-events-none, which
+            // suppresses the hover tooltip. Style + aria-disabled instead so the
+            // "not allowed" title still shows on hover.
+            screenShareDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
+            !screenShareDisabled && screenShareOn &&
               "border-primary-400 bg-primary-50 text-primary-700 dark:border-primary-500 dark:bg-primary-950/40 dark:text-primary-300",
           )}
           aria-pressed={screenShareOn}
+          aria-disabled={screenShareDisabled}
           aria-label={screenShareOn ? "Stop sharing screen" : "Share screen"}
-          title={screenShareOn ? "Stop sharing" : "Share screen"}
-          onClick={onToggleScreenShare}
+          title={
+            screenShareDisabled
+              ? "You are not allowed to share your screen"
+              : screenShareOn
+                ? "Stop sharing"
+                : "Share screen"
+          }
+          onClick={screenShareDisabled ? undefined : onToggleScreenShare}
         >
-          {screenShareOn ? (
+          {screenShareOn || screenShareDisabled ? (
             <MonitorOff className="size-5" />
           ) : (
             <MonitorUp className="size-5" />
           )}
         </button>
       ) : null}
-      {onToggleParticipants ? (
+      {actions?.map((action) => (
         <button
+          key={action.id}
           type="button"
           className={cn(
             iconBtn,
             "relative",
-            participantsOpen &&
+            action.active &&
               "border-primary-400 bg-primary-50 text-primary-700 dark:border-primary-500 dark:bg-primary-950/40 dark:text-primary-300",
           )}
-          aria-pressed={participantsOpen}
-          aria-label={participantsOpen ? "Hide participants" : "Show participants"}
-          title="Participants"
-          onClick={onToggleParticipants}
+          aria-pressed={action.active}
+          aria-label={action.label}
+          title={action.label}
+          onClick={action.onClick}
+          disabled={action.disabled}
         >
-          <Users className="size-5" />
-          {participantsCount ? (
+          {action.icon}
+          {action.badge ? (
             <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-primary-600 px-1 text-[10px] font-semibold leading-4 text-white">
-              {participantsCount}
+              {action.badge}
             </span>
           ) : null}
         </button>
-      ) : null}
+      ))}
       <button
         type="button"
         className={cn(

@@ -49,6 +49,8 @@ export function MeetingParticipantTile({
   ctaColor,
   className,
   videoSlot,
+  videoFit = "cover",
+  fill = false,
 }: MeetingParticipantTileProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const label = isLocal ? `${displayName} (you)` : displayName
@@ -75,12 +77,15 @@ export function MeetingParticipantTile({
         className
       )}
     >
-      <div className="relative aspect-video w-full">
+      <div className={cn("relative w-full", fill ? "h-full" : "aspect-video")}>
         {videoSlot ? (
           <>
             <div
               className={cn(
-                "absolute inset-0 [&_video]:h-full [&_video]:w-full [&_video]:object-cover",
+                "absolute inset-0 [&_video]:h-full [&_video]:w-full",
+                videoFit === "contain"
+                  ? "[&_video]:object-contain"
+                  : "[&_video]:object-cover",
                 !isVideoOn && "pointer-events-none opacity-0"
               )}
             >

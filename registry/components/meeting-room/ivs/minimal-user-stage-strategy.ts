@@ -15,9 +15,11 @@ import {
   type StageStrategy
 } from "amazon-ivs-web-broadcast"
 
-const MAX_AUDIO_KBPS = 128
-const MAX_VIDEO_KBPS = 2500
-const MAX_FRAMERATE = 30
+import {
+  AUDIO_MAX_BITRATE_KBPS,
+  CAMERA_MAX_VIDEO_BITRATE_KBPS,
+  MAX_FRAMERATE
+} from "./media-quality"
 
 export class MinimalUserStageStrategy implements StageStrategy {
   private stage: Stage | null = null
@@ -50,7 +52,7 @@ export class MinimalUserStageStrategy implements StageStrategy {
     if (audioTrack) {
       const audioConfig: StageAudioConfiguration = {
         stereo: true,
-        maxAudioBitrateKbps: MAX_AUDIO_KBPS
+        maxAudioBitrateKbps: AUDIO_MAX_BITRATE_KBPS
       }
       out.push(new LocalStageStream(audioTrack, audioConfig))
     }
@@ -58,7 +60,7 @@ export class MinimalUserStageStrategy implements StageStrategy {
     if (videoTrack) {
       const videoConfig: StageVideoConfiguration = {
         maxFramerate: MAX_FRAMERATE,
-        maxVideoBitrateKbps: MAX_VIDEO_KBPS
+        maxVideoBitrateKbps: CAMERA_MAX_VIDEO_BITRATE_KBPS
       }
       out.push(new LocalStageStream(videoTrack, videoConfig))
     }

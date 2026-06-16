@@ -28,16 +28,6 @@ export type MeetingPermissions = {
   canShareScreen: boolean
 }
 
-/**
- * Roster entry for the footer participants list. Apps supply this from their own
- * source of truth (backend), since view-only participants are not surfaced by IVS.
- */
-export type MeetingRosterParticipant = {
-  userId: string
-  displayName: string
-  role: MeetingRole
-}
-
 export const MEETING_ROLE_PERMISSIONS: Record<MeetingRole, MeetingPermissions> = {
   host: { canPublishMic: true, canPublishCamera: true, canShareScreen: true },
   user: { canPublishMic: false, canPublishCamera: false, canShareScreen: false }
@@ -85,6 +75,17 @@ export type MeetingParticipantTileProps = MeetingParticipantTileView & {
   videoSlot?: ReactNode
   /** Host CTA hex (e.g. `#ea580c`) — maps to `--tile-audio-color` / rings / speaking halo. */
   ctaColor?: string
+  /**
+   * How the video fills its box. `cover` (default) crops to fill — good for
+   * camera tiles. `contain` shows the whole frame (letterboxed) — use for
+   * screen share so nothing is cropped.
+   */
+  videoFit?: "cover" | "contain"
+  /**
+   * Drop the fixed 16:9 frame and let the tile fill its parent's height.
+   * Pair with `videoFit="contain"` for a full-bleed screen-share pane.
+   */
+  fill?: boolean
 }
 
 export type MeetingVideoGridProps = {
@@ -94,6 +95,27 @@ export type MeetingVideoGridProps = {
   renderVideoSlot?: (id: string) => ReactNode
   /** Host CTA color for tile audio visuals (passed to each tile). */
   ctaColor?: string
+}
+
+/**
+ * A host-app-defined footer button (participants, chat, raise hand, …). The
+ * meeting block stays "dumb": it renders the button and calls `onClick`; the app
+ * owns whatever it triggers (a sidebar, modal, drawer — its choice).
+ */
+export type MeetingFooterAction = {
+  /** Stable React key + identifies which action fired. */
+  id: string
+  /** Tooltip + accessible label. */
+  label: string
+  /** Icon node, e.g. `<Users className="size-5" />`. */
+  icon?: ReactNode
+  /** Click handler — the app does whatever it wants. */
+  onClick: () => void
+  /** Pressed/active styling (e.g. the app's panel is open). */
+  active?: boolean
+  disabled?: boolean
+  /** Optional badge, e.g. a participant count. */
+  badge?: number | string
 }
 
 export type MeetingControlsBarProps = {
@@ -110,11 +132,9 @@ export type MeetingControlsBarProps = {
   screenShareOn?: boolean
   /** When provided, renders a screen-share toggle button. */
   onToggleScreenShare?: () => void
-  /** Whether the participants sidebar is currently open (controls the pressed state). */
-  participantsOpen?: boolean
-  /** When provided, renders a participants toggle button that opens the sidebar. */
-  onToggleParticipants?: () => void
-  /** Optional count shown as a badge on the participants button. */
-  participantsCount?: number
+  /** Disable the screen-share toggle (e.g. role without `canShareScreen`). */
+  screenShareDisabled?: boolean
+  /** Host-app-defined extra buttons, rendered before the Leave button. */
+  actions?: MeetingFooterAction[]
   className?: string
 }

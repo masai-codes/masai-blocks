@@ -14,16 +14,18 @@
 import {
   LocalStageStream,
   type Stage,
+  StageAudioConfiguration,
   StageVideoConfiguration,
   SubscribeType,
   type StageParticipantInfo,
   type StageStrategy
 } from "amazon-ivs-web-broadcast"
 
-// IVS caps stage video bitrate at 2500 kbps; values above throw inside
-// LocalStageStream and silently abort publishing. Match aws-ivs-meet's display caps.
-const MAX_VIDEO_KBPS = 1800
-const MAX_FRAMERATE = 24
+import {
+  AUDIO_MAX_BITRATE_KBPS,
+  MAX_FRAMERATE,
+  SCREEN_MAX_VIDEO_BITRATE_KBPS
+} from "./media-quality"
 
 export class MinimalDisplayStageStrategy implements StageStrategy {
   private stage: Stage | null = null
@@ -53,16 +55,32 @@ export class MinimalDisplayStageStrategy implements StageStrategy {
     if (!videoTrack) return []
     const videoConfig: StageVideoConfiguration = {
       maxFramerate: MAX_FRAMERATE,
-      maxVideoBitrateKbps: MAX_VIDEO_KBPS
+      maxVideoBitrateKbps: SCREEN_MAX_VIDEO_BITRATE_KBPS
     }
+    const streams: LocalStageStream[] = []
     try {
-      return [new LocalStageStream(videoTrack, videoConfig)]
+      streams.push(new LocalStageStream(videoTrack, videoConfig))
     } catch (error) {
       // The SDK swallows throws from this method, so surface them ourselves —
       // otherwise the connection publishes nothing with no visible error.
-      console.error("[MinimalDisplayStageStrategy] stageStreamsToPublish failed:", error)
+      console.error("[MinimalDisplayStageStrategy] video publish failed:", error)
       return []
     }
+    // Shared system/tab audio, when the user ticked "Share audio". Publishing it
+    // is best-effort: a bad audio track must not take the screen video down.
+    const audioTrack = this.mediaStream.getAudioTracks()[0]
+    if (audioTrack) {
+      const audioConfig: StageAudioConfiguration = {
+        stereo: true,
+        maxAudioBitrateKbps: AUDIO_MAX_BITRATE_KBPS
+      }
+      try {
+        streams.push(new LocalStageStream(audioTrack, audioConfig))
+      } catch (error) {
+        console.error("[MinimalDisplayStageStrategy] audio publish failed:", error)
+      }
+    }
+    return streams
   }
 
   shouldPublishParticipant(_participant: StageParticipantInfo): boolean {

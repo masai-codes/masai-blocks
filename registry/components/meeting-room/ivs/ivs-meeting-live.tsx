@@ -22,23 +22,28 @@ import {
   type StageParticipantInfo,
   type StageStream
 } from "amazon-ivs-web-broadcast"
+import { Maximize, Minimize } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils"
 
 import { MeetingControlsBar } from "../meeting-controls-bar"
-import { MeetingParticipantsList } from "../meeting-participants-list"
 import { MeetingParticipantTile } from "../meeting-participant-tile"
 import { MeetingRoom } from "../meeting-room"
 import { MeetingVideoGrid } from "../meeting-video-grid"
 import {
   resolveMeetingPermissions,
+  type MeetingFooterAction,
   type MeetingParticipantTileView,
   type MeetingPermissions,
-  type MeetingRole,
-  type MeetingRosterParticipant
+  type MeetingRole
 } from "../types"
 
+import {
+  CAMERA_VIDEO_CONSTRAINTS,
+  SCREEN_AUDIO_CONSTRAINTS,
+  SCREEN_VIDEO_CONSTRAINTS
+} from "./media-quality"
 import { MinimalDisplayStageStrategy } from "./minimal-display-stage-strategy"
 import { MinimalUserStageStrategy } from "./minimal-user-stage-strategy"
 
@@ -77,16 +82,11 @@ export type IvsMeetingLiveProps = {
    */
   permissions?: Partial<MeetingPermissions>
   /**
-   * Full participant roster for the footer list (hosts + view-only users).
-   * Supplied by the host app, since IVS does not surface non-publishing participants.
+   * Extra footer buttons owned by the host app (participants, chat, raise hand…).
+   * The block just renders them and fires `onClick`; the app owns any panel/modal
+   * — including the participants list, which is intentionally not part of this block.
    */
-  roster?: MeetingRosterParticipant[]
-  /** The local participant's `userId`, used to mark "(you)" and hide self-actions in the roster. */
-  localUserId?: string
-  /** When true, the roster shows role actions (promote/demote) for other participants. */
-  canManageRoles?: boolean
-  /** Called when a host changes a participant's role (promote to host / demote to user). */
-  onChangeParticipantRole?: (userId: string, role: MeetingRole) => void
+  footerActions?: MeetingFooterAction[]
   /**
    * Host CTA color (hex) for Meet-style speaking rings / tile audio halo (`--tile-audio-color`).
    */
@@ -193,10 +193,7 @@ export function IvsMeetingLive({
   onLeave,
   role = "user",
   permissions,
-  roster,
-  localUserId,
-  canManageRoles,
-  onChangeParticipantRole,
+  footerActions,
   className,
   ctaColor
 }: IvsMeetingLiveProps) {
@@ -216,8 +213,24 @@ export function IvsMeetingLive({
   /** Bumps when local `MediaStream` video tracks change so toolbar reads `localStreamRef` (camera stop/start). */
   const [localMediaVersion, setLocalMediaVersion] = useState(0)
   const [screenShareOn, setScreenShareOn] = useState(false)
-  const [participantsOpen, setParticipantsOpen] = useState(false)
-  const hasRoster = Boolean(roster && roster.length > 0)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+
+  // Fullscreen targets just the presenter (screen-share) pane, not the whole shell.
+  const presenterRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(document.fullscreenElement === presenterRef.current)
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+  const toggleFullscreen = useCallback(() => {
+    const el = presenterRef.current
+    if (!el) return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen()
+    } else {
+      void el.requestFullscreen?.()
+    }
+  }, [])
 
   const stageRef = useRef<Stage | null>(null)
   const strategyRef = useRef<MinimalUserStageStrategy | null>(null)
@@ -303,7 +316,10 @@ export function IvsMeetingLive({
       strategy.publish(localStreamRef.current)
       return
     }
-    const ms = await navigator.mediaDevices.getUserMedia({ video: canCam, audio: canMic })
+    const ms = await navigator.mediaDevices.getUserMedia({
+      video: canCam ? CAMERA_VIDEO_CONSTRAINTS : false,
+      audio: canMic
+    })
     if (!stageRef.current || !strategyRef.current) {
       ms.getTracks().forEach((t) => t.stop())
       return
@@ -522,7 +538,7 @@ export function IvsMeetingLive({
 
     try {
       const vOnly = await navigator.mediaDevices.getUserMedia({
-        video: true,
+        video: CAMERA_VIDEO_CONSTRAINTS,
         audio: false
       })
       const vt = vOnly.getVideoTracks()[0]
@@ -563,8 +579,8 @@ export function IvsMeetingLive({
     let shared: MediaStream | null = null
     try {
       shared = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 15, max: 24 } },
-        audio: false
+        video: SCREEN_VIDEO_CONSTRAINTS,
+        audio: SCREEN_AUDIO_CONSTRAINTS
       })
       const track = shared.getVideoTracks()[0]
       if (!track) {
@@ -657,7 +673,7 @@ export function IvsMeetingLive({
           ref={(el) => setVideoRef(id, el)}
           playsInline
           muted={isLocal}
-          className="h-full w-full bg-black object-cover"
+          className="h-full w-full bg-black"
         />
       )
     },
@@ -687,16 +703,36 @@ export function IvsMeetingLive({
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
               {isPresenting ? (
                 <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-                  <div className="flex min-h-0 min-w-0 flex-col gap-3 md:flex-[7]">
+                  <div
+                    ref={presenterRef}
+                    className={cn(
+                      "relative flex min-h-0 min-w-0 flex-col gap-3 md:flex-[7]",
+                      isFullscreen && "bg-black p-2"
+                    )}
+                  >
                     {screenTiles.map((p) => (
                       <MeetingParticipantTile
                         key={p.id}
                         {...p}
                         ctaColor={effectiveCta}
                         videoSlot={renderVideoSlot(p.id)}
+                        videoFit="contain"
+                        fill
                         className="min-h-0 flex-1"
                       />
                     ))}
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      className="absolute right-3 top-3 z-10 inline-flex items-center justify-center rounded-md bg-black/60 p-2 text-white transition-colors hover:bg-black/80"
+                      aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
+                    >
+                      {isFullscreen ? (
+                        <Minimize className="size-4" />
+                      ) : (
+                        <Maximize className="size-4" />
+                      )}
+                    </button>
                   </div>
                   <div className="flex min-h-0 shrink-0 gap-3 overflow-x-auto md:w-[30%] md:max-w-[340px] md:flex-col md:overflow-y-auto md:overflow-x-visible">
                     {cameraTiles.map((p) => (
@@ -721,16 +757,6 @@ export function IvsMeetingLive({
                 </div>
               )}
             </div>
-            {hasRoster && participantsOpen ? (
-              <MeetingParticipantsList
-                className="w-64 shrink-0 md:w-72"
-                participants={roster ?? []}
-                localUserId={localUserId}
-                canManageRoles={canManageRoles}
-                onChangeParticipantRole={onChangeParticipantRole}
-                onClose={() => setParticipantsOpen(false)}
-              />
-            ) : null}
           </div>
           <MeetingControlsBar
             micOn={localMedia.micOn}
@@ -740,14 +766,9 @@ export function IvsMeetingLive({
             micDisabled={!perms.canPublishMic}
             cameraDisabled={!perms.canPublishCamera}
             screenShareOn={screenShareOn}
-            onToggleScreenShare={
-              displayToken && perms.canShareScreen ? handleToggleScreenShare : undefined
-            }
-            participantsOpen={participantsOpen}
-            onToggleParticipants={
-              hasRoster ? () => setParticipantsOpen((v) => !v) : undefined
-            }
-            participantsCount={roster?.length}
+            onToggleScreenShare={handleToggleScreenShare}
+            screenShareDisabled={!(displayToken && perms.canShareScreen)}
+            actions={footerActions}
             onLeave={handleLeave}
           />
         </div>
