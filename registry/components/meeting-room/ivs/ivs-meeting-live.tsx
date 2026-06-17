@@ -696,67 +696,65 @@ export function IvsMeetingLive({
       <MeetingRoom
         session={{ meetingId, roomId: "main" }}
         localParticipant={{ id: participantId, displayName }}
-        className="min-h-0 flex-1 rounded-xl border border-border bg-card"
+        className="min-h-0 flex-1 rounded-xl bg-card"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
-          <div className="flex min-h-0 flex-1 gap-3">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-              {isPresenting ? (
-                <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-                  <div
-                    ref={presenterRef}
-                    className={cn(
-                      "relative flex min-h-0 min-w-0 flex-col gap-3 md:flex-[7]",
-                      isFullscreen && "bg-black p-2"
-                    )}
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+            {isPresenting ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
+                <div
+                  ref={presenterRef}
+                  className={cn(
+                    "relative flex min-h-0 min-w-0 flex-col gap-3 md:flex-[7]",
+                    isFullscreen && "bg-black p-2"
+                  )}
+                >
+                  {screenTiles.map((p) => (
+                    <MeetingParticipantTile
+                      key={p.id}
+                      {...p}
+                      ctaColor={effectiveCta}
+                      videoSlot={renderVideoSlot(p.id)}
+                      videoFit="contain"
+                      fill
+                      className="min-h-0 flex-1"
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    className="absolute right-3 top-3 z-10 inline-flex items-center justify-center rounded-md bg-black/60 p-2 text-white transition-colors hover:bg-black/80"
+                    aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
                   >
-                    {screenTiles.map((p) => (
+                    {isFullscreen ? (
+                      <Minimize className="size-4" />
+                    ) : (
+                      <Maximize className="size-4" />
+                    )}
+                  </button>
+                </div>
+                <div className="flex min-h-0 shrink-0 gap-3 overflow-x-auto md:w-[30%] md:max-w-[340px] md:flex-col md:overflow-y-auto md:overflow-x-visible">
+                  {cameraTiles.map((p) => (
+                    <div key={p.id} className="w-44 shrink-0 md:w-full">
                       <MeetingParticipantTile
-                        key={p.id}
                         {...p}
                         ctaColor={effectiveCta}
                         videoSlot={renderVideoSlot(p.id)}
-                        videoFit="contain"
-                        fill
-                        className="min-h-0 flex-1"
                       />
-                    ))}
-                    <button
-                      type="button"
-                      onClick={toggleFullscreen}
-                      className="absolute right-3 top-3 z-10 inline-flex items-center justify-center rounded-md bg-black/60 p-2 text-white transition-colors hover:bg-black/80"
-                      aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
-                    >
-                      {isFullscreen ? (
-                        <Minimize className="size-4" />
-                      ) : (
-                        <Maximize className="size-4" />
-                      )}
-                    </button>
-                  </div>
-                  <div className="flex min-h-0 shrink-0 gap-3 overflow-x-auto md:w-[30%] md:max-w-[340px] md:flex-col md:overflow-y-auto md:overflow-x-visible">
-                    {cameraTiles.map((p) => (
-                      <div key={p.id} className="w-44 shrink-0 md:w-full">
-                        <MeetingParticipantTile
-                          {...p}
-                          ctaColor={effectiveCta}
-                          videoSlot={renderVideoSlot(p.id)}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              ) : (
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <MeetingVideoGrid
-                    className="h-full min-h-0"
-                    ctaColor={effectiveCta}
-                    participants={participantsForGrid}
-                    renderVideoSlot={renderVideoSlot}
-                  />
-                </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <MeetingVideoGrid
+                  className="h-full min-h-0"
+                  ctaColor={effectiveCta}
+                  participants={participantsForGrid}
+                  renderVideoSlot={renderVideoSlot}
+                />
+              </div>
+            )}
           </div>
           <MeetingControlsBar
             micOn={localMedia.micOn}

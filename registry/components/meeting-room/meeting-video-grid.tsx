@@ -21,11 +21,13 @@ export function MeetingVideoGrid({
       aria-label="Meeting participants"
     >
       {participants.map((p) => (
-        <div key={p.id} className="min-w-0" role="listitem">
+        <div key={p.id} className="h-full min-h-0 min-w-0" role="listitem">
           <MeetingParticipantTile
             {...p}
             ctaColor={ctaColor}
             videoSlot={renderVideoSlot?.(p.id)}
+            fill
+            className="h-full"
           />
         </div>
       ))}
