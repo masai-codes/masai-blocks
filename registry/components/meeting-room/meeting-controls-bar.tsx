@@ -3,11 +3,13 @@
 import {
   Camera,
   CameraOff,
+  Circle,
   Mic,
   MicOff,
   MonitorOff,
   MonitorUp,
-  PhoneOff
+  PhoneOff,
+  Square
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -28,24 +30,30 @@ export function MeetingControlsBar({
   screenShareOn,
   onToggleScreenShare,
   screenShareDisabled,
+  recordingOn,
+  onToggleRecording,
+  recordingDisabled,
+  recordingLoading,
   actions,
   className,
+  style,
+  buttonClassName,
 }: MeetingControlsBarProps) {
+  const btn = (...extra: (string | false | undefined)[]) => cn(iconBtn, buttonClassName, ...extra)
+
   return (
     <div
       className={cn(
         "flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white/95 p-3 shadow-sm dark:border-zinc-700 dark:bg-zinc-900/95",
         className,
       )}
+      style={style}
       role="toolbar"
       aria-label="Meeting controls"
     >
       <button
         type="button"
-        className={cn(
-          iconBtn,
-          // aria-disabled (not the native attr) so the "not allowed" tooltip
-          // still shows on hover — see the screen-share button for rationale.
+        className={btn(
           micDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
         )}
         aria-pressed={micOn}
@@ -58,8 +66,7 @@ export function MeetingControlsBar({
       </button>
       <button
         type="button"
-        className={cn(
-          iconBtn,
+        className={btn(
           cameraDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
         )}
         aria-pressed={cameraOn}
@@ -73,11 +80,7 @@ export function MeetingControlsBar({
       {onToggleScreenShare ? (
         <button
           type="button"
-          className={cn(
-            iconBtn,
-            // Not the native `disabled` attr: that sets pointer-events-none, which
-            // suppresses the hover tooltip. Style + aria-disabled instead so the
-            // "not allowed" title still shows on hover.
+          className={btn(
             screenShareDisabled && "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
             !screenShareDisabled && screenShareOn &&
               "border-primary-400 bg-primary-50 text-primary-700 dark:border-primary-500 dark:bg-primary-950/40 dark:text-primary-300",
@@ -101,12 +104,43 @@ export function MeetingControlsBar({
           )}
         </button>
       ) : null}
+      {onToggleRecording ? (
+        <button
+          type="button"
+          className={btn(
+            (recordingDisabled || recordingLoading) &&
+              "cursor-not-allowed opacity-40 hover:bg-white dark:hover:bg-zinc-800",
+            !recordingDisabled &&
+              !recordingLoading &&
+              recordingOn &&
+              "border-red-400 bg-red-50 text-red-700 dark:border-red-500 dark:bg-red-950/40 dark:text-red-300",
+          )}
+          aria-pressed={recordingOn}
+          aria-disabled={recordingDisabled || recordingLoading}
+          aria-label={recordingOn ? "Stop recording" : "Start recording"}
+          title={
+            recordingDisabled
+              ? "You are not allowed to record this meeting"
+              : recordingLoading
+                ? "Updating recording…"
+                : recordingOn
+                  ? "Stop recording"
+                  : "Start recording"
+          }
+          onClick={recordingDisabled || recordingLoading ? undefined : onToggleRecording}
+        >
+          {recordingOn ? (
+            <Square className="size-5 fill-current" />
+          ) : (
+            <Circle className="size-5 fill-red-500 text-red-500" />
+          )}
+        </button>
+      ) : null}
       {actions?.map((action) => (
         <button
           key={action.id}
           type="button"
-          className={cn(
-            iconBtn,
+          className={btn(
             "relative",
             action.active &&
               "border-primary-400 bg-primary-50 text-primary-700 dark:border-primary-500 dark:bg-primary-950/40 dark:text-primary-300",
@@ -127,8 +161,7 @@ export function MeetingControlsBar({
       ))}
       <button
         type="button"
-        className={cn(
-          iconBtn,
+        className={btn(
           "border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/50",
         )}
         aria-label="Leave meeting"

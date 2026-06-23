@@ -5,10 +5,11 @@ export { MeetingVideoGrid } from "./meeting-video-grid"
 export { IvsMeetingLive } from "./ivs/ivs-meeting-live"
 export { MinimalUserStageStrategy } from "./ivs/minimal-user-stage-strategy"
 export { MEETING_ROLE_PERMISSIONS, resolveMeetingPermissions } from "./types"
-export type { IvsMeetingLiveProps } from "./ivs/ivs-meeting-live"
+export type { IvsMeetingLiveProps, IvsMeetingLiveAppearance } from "./ivs/ivs-meeting-live"
 export type {
   MeetingControlsBarProps,
   MeetingFooterAction,
+  MeetingRecording,
   MeetingParticipantIdentity,
   MeetingParticipantTileProps,
   MeetingParticipantTileView,
@@ -16,5 +17,6 @@ export type {
   MeetingRole,
   MeetingRoomProps,
   MeetingSessionConfig,
+  MeetingTileMessage,
   MeetingVideoGridProps,
 } from "./types"

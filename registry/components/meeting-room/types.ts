@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 /**
  * Host apps own auth, tokens, and real media streams; these types are UI-facing view models + session keys.
@@ -26,11 +26,13 @@ export type MeetingPermissions = {
   canPublishMic: boolean
   canPublishCamera: boolean
   canShareScreen: boolean
+  /** Start/stop IVS stage composition (recording). Host-only by default. */
+  canRecord: boolean
 }
 
 export const MEETING_ROLE_PERMISSIONS: Record<MeetingRole, MeetingPermissions> = {
-  host: { canPublishMic: true, canPublishCamera: true, canShareScreen: true },
-  user: { canPublishMic: false, canPublishCamera: false, canShareScreen: false }
+  host: { canPublishMic: true, canPublishCamera: true, canShareScreen: true, canRecord: true },
+  user: { canPublishMic: false, canPublishCamera: false, canShareScreen: false, canRecord: false }
 }
 
 /** Resolve effective permissions from a role plus optional per-capability overrides. */
@@ -48,9 +50,17 @@ export type MeetingParticipantIdentity = {
 
 export type MeetingRoomProps = {
   className?: string
+  style?: CSSProperties
   session: MeetingSessionConfig
   localParticipant: MeetingParticipantIdentity
   children?: ReactNode
+}
+
+/** In-tile status (e.g. camera/mic permission denied on the local participant). */
+export type MeetingTileMessage = {
+  text: string
+  hint?: string
+  variant: "permission" | "error" | "playback"
 }
 
 /** One participant in the video grid (driven by host state / SDK hooks). */
@@ -62,11 +72,15 @@ export type MeetingParticipantTileView = {
   isAudioMuted: boolean
   /** Screen-share tile (display participant) — rendered large in the presenter layout. */
   isScreenShare?: boolean
+  /** Stage host (e.g. `attributes.role === "host"`) — featured in two-person layout. */
+  isHost?: boolean
   /**
    * Composite stream for Web Audio analysis (same tracks as the tile `<video>`).
    * When set and mic is not muted, the tile runs Meet-style `analyzeMeetTileAudio` on the shell element.
    */
   audioActivityStream?: MediaStream | null
+  /** Optional message rendered inside the tile (local media issues, etc.). */
+  tileMessage?: MeetingTileMessage
 }
 
 export type MeetingParticipantTileProps = MeetingParticipantTileView & {
@@ -102,6 +116,17 @@ export type MeetingVideoGridProps = {
  * meeting block stays "dumb": it renders the button and calls `onClick`; the app
  * owns whatever it triggers (a sidebar, modal, drawer — its choice).
  */
+/**
+ * Host-controlled IVS stage composition (recording). The block renders a toolbar
+ * toggle; the app calls AWS `StartComposition` / `StopComposition` in `onToggle`.
+ */
+export type MeetingRecording = {
+  isRecording: boolean
+  isLoading?: boolean
+  disabled?: boolean
+  onToggle: () => void | Promise<void>
+}
+
 export type MeetingFooterAction = {
   /** Stable React key + identifies which action fired. */
   id: string
@@ -134,7 +159,18 @@ export type MeetingControlsBarProps = {
   onToggleScreenShare?: () => void
   /** Disable the screen-share toggle (e.g. role without `canShareScreen`). */
   screenShareDisabled?: boolean
+  /** Whether IVS composition (recording) is active. */
+  recordingOn?: boolean
+  /** When provided, renders a record / stop toggle (host composition control). */
+  onToggleRecording?: () => void
+  /** Disable the recording toggle (e.g. role without `canRecord`). */
+  recordingDisabled?: boolean
+  /** Show a loading state while start/stop composition is in flight. */
+  recordingLoading?: boolean
   /** Host-app-defined extra buttons, rendered before the Leave button. */
   actions?: MeetingFooterAction[]
   className?: string
+  style?: CSSProperties
+  /** Extra classes merged onto each toolbar icon button. */
+  buttonClassName?: string
 }

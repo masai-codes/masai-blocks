@@ -1,6 +1,6 @@
 "use client"
 
-import { Mic, MicOff } from "lucide-react"
+import { Mic, MicOff, VideoOff } from "lucide-react"
 import { useEffect, useRef, type CSSProperties } from "react"
 
 import { cn } from "@/lib/utils"
@@ -35,6 +35,66 @@ function micPillBackground(ctaHex: string): string {
   return `rgba(${r}, ${g}, ${b}, 0.88)`
 }
 
+function NoVideoFallback({
+  displayName,
+  tileMessage,
+}: {
+  displayName: string
+  tileMessage?: MeetingParticipantTileProps["tileMessage"]
+}) {
+  return (
+    <div className="relative flex h-full w-full flex-col items-center justify-center gap-y-3 p-4 font-semibold">
+      <div className="no-video-avatar-wrap relative mx-auto flex aspect-square h-1/2 max-h-20 min-h-0 w-full max-w-[5rem] items-center justify-center">
+        {!tileMessage ? (
+          <>
+            <span className="no-video-audio-ring no-video-audio-ring-1" aria-hidden />
+            <span className="no-video-audio-ring no-video-audio-ring-2" aria-hidden />
+            <span className="no-video-audio-ring no-video-audio-ring-3" aria-hidden />
+          </>
+        ) : null}
+        <div
+          className={cn(
+            "no-video-avatar relative z-[1] flex h-full w-full max-h-full items-center justify-center rounded-full text-lg font-semibold text-white",
+            tileMessage?.variant === "error" ? "bg-zinc-500" : "bg-zinc-600"
+          )}
+        >
+          {tileMessage?.variant === "permission" || tileMessage?.variant === "playback" ? (
+            <VideoOff className="size-7 text-white" aria-hidden />
+          ) : (
+            initials(displayName)
+          )}
+        </div>
+      </div>
+      {tileMessage ? (
+        <div className="flex w-full max-w-xs flex-col items-center gap-1 px-2 text-center" role="status">
+          <p
+            className={cn(
+              "text-xs font-semibold leading-snug",
+              tileMessage.variant === "error" ? "text-red-400" : "text-white"
+            )}
+          >
+            {tileMessage.text}
+          </p>
+          {tileMessage.hint ? (
+            <p
+              className={cn(
+                "text-[11px] font-normal leading-snug",
+                tileMessage.variant === "error" ? "text-zinc-400" : "text-white/70"
+              )}
+            >
+              {tileMessage.hint}
+            </p>
+          ) : null}
+        </div>
+      ) : displayName ? (
+        <span className="w-full max-w-sm truncate text-center text-sm leading-4 text-white">
+          {displayName}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * Participant tile: Meet-style audio rings + `active-audio` halo driven by
  * `analyzeMeetTileAudio` on the shell (aws `TileContainer` + `analyzeAudio` pattern).
@@ -51,9 +111,11 @@ export function MeetingParticipantTile({
   videoSlot,
   videoFit = "cover",
   fill = false,
+  tileMessage,
 }: MeetingParticipantTileProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const label = isLocal ? `${displayName} (you)` : displayName
+  const showNoVideo = !isVideoOn || Boolean(tileMessage)
   const cta = ctaColor ?? "#22c55e"
   const shellStyle = {
     ["--tile-audio-color" as string]: cta,
@@ -69,7 +131,7 @@ export function MeetingParticipantTile({
   return (
     <div
       ref={shellRef}
-      aria-label={`${label}${isAudioMuted ? ", mic muted" : ", mic on"}${isVideoOn ? ", camera on" : ", camera off"}`}
+      aria-label={`${label}${isAudioMuted ? ", mic muted" : ", mic on"}${isVideoOn ? ", camera on" : ", camera off"}${tileMessage ? `, ${tileMessage.text}` : ""}`}
       data-participant-id={id}
       style={shellStyle}
       className={cn(
@@ -86,52 +148,25 @@ export function MeetingParticipantTile({
                 videoFit === "contain"
                   ? "[&_video]:object-contain"
                   : "[&_video]:object-cover",
-                !isVideoOn && "pointer-events-none opacity-0"
+                showNoVideo && "pointer-events-none opacity-0"
               )}
             >
               {videoSlot}
             </div>
-            {!isVideoOn ? (
+            {showNoVideo ? (
               <div
-                className="absolute inset-0 z-10 flex rounded-xl bg-zinc-800"
-                aria-hidden
+                className={cn(
+                  "absolute inset-0 z-10 flex rounded-xl bg-zinc-900"
+                )}
+                aria-hidden={!tileMessage}
               >
-                <div className="relative flex h-full w-full flex-col items-center justify-center gap-y-3 p-4 font-semibold">
-                  <div className="no-video-avatar-wrap relative mx-auto flex aspect-square h-1/2 max-h-20 min-h-0 w-full max-w-[5rem] items-center justify-center">
-                    <span className="no-video-audio-ring no-video-audio-ring-1" aria-hidden />
-                    <span className="no-video-audio-ring no-video-audio-ring-2" aria-hidden />
-                    <span className="no-video-audio-ring no-video-audio-ring-3" aria-hidden />
-                    <div className="no-video-avatar relative z-[1] flex h-full w-full max-h-full items-center justify-center rounded-full bg-zinc-500 text-lg font-semibold text-white">
-                      {initials(displayName)}
-                    </div>
-                  </div>
-                  {displayName ? (
-                    <span className="w-full max-w-sm truncate text-center text-sm leading-4 text-white">
-                      {displayName}
-                    </span>
-                  ) : null}
-                </div>
+                <NoVideoFallback displayName={displayName} tileMessage={tileMessage} />
               </div>
             ) : null}
           </>
-        ) : !isVideoOn ? (
-          <div
-            className="absolute inset-0 flex rounded-xl bg-zinc-800"
-            aria-hidden
-          >
-            <div className="relative flex h-full w-full flex-col items-center justify-center gap-y-3 p-4 font-semibold">
-              <div className="no-video-avatar-wrap relative mx-auto flex aspect-square h-1/2 max-h-20 min-h-0 w-full max-w-[5rem] items-center justify-center">
-                <span className="no-video-audio-ring no-video-audio-ring-1" aria-hidden />
-                <span className="no-video-audio-ring no-video-audio-ring-2" aria-hidden />
-                <span className="no-video-audio-ring no-video-audio-ring-3" aria-hidden />
-                <div className="no-video-avatar relative z-[1] flex h-full w-full max-h-full items-center justify-center rounded-full bg-zinc-500 text-lg font-semibold text-white">
-                  {initials(displayName)}
-                </div>
-              </div>
-              <span className="w-full max-w-sm truncate text-center text-sm text-white">
-                {displayName}
-              </span>
-            </div>
+        ) : showNoVideo ? (
+          <div className="absolute inset-0 flex rounded-xl bg-zinc-900" aria-hidden={!tileMessage}>
+            <NoVideoFallback displayName={displayName} tileMessage={tileMessage} />
           </div>
         ) : (
           <div

@@ -6,6 +6,7 @@ import type { MeetingRoomProps } from "./types"
 
 export function MeetingRoom({
   className,
+  style,
   session,
   localParticipant,
   children,
@@ -14,6 +15,7 @@ export function MeetingRoom({
     <section
       aria-label={`Meeting ${session.meetingId}`}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
+      style={style}
       data-meeting-id={session.meetingId}
       data-room-id={session.roomId}
       data-local-participant-id={localParticipant.id}

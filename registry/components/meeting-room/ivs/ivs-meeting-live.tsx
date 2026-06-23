@@ -23,7 +23,18 @@ import {
   type StageStream
 } from "amazon-ivs-web-broadcast"
 import { Maximize, Minimize } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  type SyntheticEvent
+} from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -36,7 +47,9 @@ import {
   type MeetingFooterAction,
   type MeetingParticipantTileView,
   type MeetingPermissions,
-  type MeetingRole
+  type MeetingRecording,
+  type MeetingRole,
+  type MeetingTileMessage
 } from "../types"
 
 import {
@@ -44,6 +57,7 @@ import {
   SCREEN_AUDIO_CONSTRAINTS,
   SCREEN_VIDEO_CONSTRAINTS
 } from "./media-quality"
+import { trackActiveSpeaker } from "./meeting-active-speaker"
 import { MinimalDisplayStageStrategy } from "./minimal-display-stage-strategy"
 import { MinimalUserStageStrategy } from "./minimal-user-stage-strategy"
 
@@ -88,9 +102,21 @@ export type IvsMeetingLiveProps = {
    */
   footerActions?: MeetingFooterAction[]
   /**
+   * IVS stage composition (recording). Host-only unless `permissions.canRecord`
+   * is overridden. The block renders a record toggle; your backend should call
+   * AWS `StartComposition` / `StopComposition` inside `onToggle`.
+   */
+  recording?: MeetingRecording
+  /**
    * Host CTA color (hex) for Meet-style speaking rings / tile audio halo (`--tile-audio-color`).
+   * Shorthand for `appearance.ctaColor`.
    */
   ctaColor?: string
+  /**
+   * Host-app styling for the IVS shell (background, room/video/grid classes, CTA).
+   * Pass through whatever your product needs; the block applies values as-is.
+   */
+  appearance?: IvsMeetingLiveAppearance
   /**
    * Classes on the **root** wrapper (fills parent: use `h-full min-h-0`, `flex-1`, etc. as your layout needs).
    * The inner `MeetingRoom` always stretches (`min-h-0 flex-1`) within this root.
@@ -98,7 +124,232 @@ export type IvsMeetingLiveProps = {
   className?: string
 }
 
+export type IvsMeetingLiveAppearance = {
+  /** Stage / room shell background (CSS color, e.g. `#000`, `black`, `rgb(0 0 0)`). */
+  backgroundColor?: string
+  /** Extra Tailwind/classes on the inner `MeetingRoom` shell. */
+  roomClassName?: string
+  /** Extra classes on participant `<video>` elements. */
+  videoClassName?: string
+  /** Extra classes on the stage / grid container. */
+  stageClassName?: string
+  /** CTA hex for speaking rings (used when root `ctaColor` is omitted). */
+  ctaColor?: string
+  /** Footer / controls bar — merged over block defaults (tw-merge friendly). */
+  footerClassName?: string
+  /** Footer toolbar background (CSS color). */
+  footerBackgroundColor?: string
+  /** Extra inline styles on the footer toolbar. */
+  footerStyle?: CSSProperties
+  /** Extra classes on each footer icon button (mic, camera, leave, …). */
+  footerButtonClassName?: string
+}
+
 const DEFAULT_IVS_MEETING_CTA = "#22c55e"
+
+const MEDIA_PERMISSION_HINT =
+  "Allow access in your browser settings, then use the controls below to try again."
+
+function mediaPermissionTitle(camera: boolean, microphone: boolean): string {
+  if (camera && microphone) return "Camera & microphone blocked"
+  if (camera) return "Camera access denied"
+  if (microphone) return "Microphone access denied"
+  return "Media access denied"
+}
+
+function tileMessageFromMediaError(
+  error: unknown,
+  context: { camera: boolean; microphone: boolean }
+): MeetingTileMessage | null {
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "NotAllowedError":
+      case "PermissionDeniedError":
+        return {
+          variant: "permission",
+          text: mediaPermissionTitle(context.camera, context.microphone),
+          hint: MEDIA_PERMISSION_HINT
+        }
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return {
+          variant: "error",
+          text:
+            context.camera && context.microphone
+              ? "No camera or microphone found"
+              : context.camera
+                ? "No camera found"
+                : "No microphone found",
+          hint: "Connect a device and try again."
+        }
+      case "NotReadableError":
+      case "TrackStartError":
+        return {
+          variant: "error",
+          text: "Device is already in use",
+          hint: "Close other apps using your camera or microphone."
+        }
+      default:
+        break
+    }
+  }
+
+  const msg = error instanceof Error ? error.message : String(error)
+  if (/permission/i.test(msg)) {
+    return {
+      variant: "permission",
+      text: mediaPermissionTitle(context.camera, context.microphone),
+      hint: MEDIA_PERMISSION_HINT
+    }
+  }
+
+  return null
+}
+
+function isMediaPermissionMessage(message: string): boolean {
+  return /permission/i.test(message) || /not allowed/i.test(message)
+}
+
+function applyLocalMediaFailure(
+  error: unknown,
+  context: { camera: boolean; microphone: boolean }
+): MeetingTileMessage | null {
+  const tileMsg = tileMessageFromMediaError(error, context)
+  if (tileMsg) return tileMsg
+
+  const msg = error instanceof Error ? error.message : String(error)
+  if (isMediaPermissionMessage(msg)) {
+    return {
+      variant: "permission",
+      text: mediaPermissionTitle(context.camera, context.microphone),
+      hint: MEDIA_PERMISSION_HINT
+    }
+  }
+
+  return null
+}
+
+const PLAYBACK_MESSAGE_DELAY_MS = 1500
+
+function playbackMessageFor(
+  el: HTMLVideoElement,
+  streams: StageStream[] | undefined,
+  isLocal: boolean
+): MeetingTileMessage | null {
+  // Local preview briefly lacks decoded frames while the camera warms up — never flash errors.
+  if (isLocal) return null
+
+  const videoStageStream = streams?.find((s) => s.streamType === StreamType.VIDEO)
+  const mediaStream = el.srcObject instanceof MediaStream ? el.srcObject : null
+  const hasLiveVideoTrack = Boolean(
+    mediaStream?.getVideoTracks().some((t) => t.readyState === "live") ||
+      (videoStageStream?.mediaStreamTrack &&
+        videoStageStream.mediaStreamTrack.readyState !== "ended")
+  )
+
+  if (!hasLiveVideoTrack) {
+    if (videoStageStream && !videoStageStream.isMuted) {
+      return {
+        variant: "playback",
+        text: "Connecting video…",
+        hint: "Waiting for video stream."
+      }
+    }
+    return null
+  }
+
+  if (el.paused || el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+    return {
+      variant: "playback",
+      text: "Video not playing",
+      hint: "Click anywhere on the meeting to start video."
+    }
+  }
+
+  return null
+}
+
+function attachVideoPlaybackMonitor(
+  el: HTMLVideoElement,
+  participantId: string,
+  isLocal: boolean,
+  streamsRef: MutableRefObject<StreamsByParticipantId>,
+  setPlaybackTileMessages: Dispatch<SetStateAction<Record<string, MeetingTileMessage>>>
+) {
+  if (isLocal) return () => {}
+
+  let showTimer: number | null = null
+
+  const clearPlaybackMessage = () => {
+    if (showTimer) {
+      window.clearTimeout(showTimer)
+      showTimer = null
+    }
+    setPlaybackTileMessages((prev) => {
+      if (!(participantId in prev)) return prev
+      const { [participantId]: _, ...rest } = prev
+      return rest
+    })
+  }
+
+  const commitMessage = (message: MeetingTileMessage) => {
+    setPlaybackTileMessages((prev) => {
+      const current = prev[participantId]
+      if (
+        current?.text === message.text &&
+        current?.hint === message.hint &&
+        current?.variant === message.variant
+      ) {
+        return prev
+      }
+      return { ...prev, [participantId]: message }
+    })
+  }
+
+  const evaluate = () => {
+    const streams = streamsRef.current[participantId]
+    const message = playbackMessageFor(el, streams, isLocal)
+
+    if (!message) {
+      clearPlaybackMessage()
+      return
+    }
+
+    if (showTimer) window.clearTimeout(showTimer)
+    showTimer = window.setTimeout(() => {
+      showTimer = null
+      const latest = playbackMessageFor(el, streamsRef.current[participantId], isLocal)
+      if (latest) commitMessage(latest)
+    }, PLAYBACK_MESSAGE_DELAY_MS)
+  }
+
+  const events = [
+    "loadeddata",
+    "loadedmetadata",
+    "playing",
+    "pause",
+    "emptied",
+    "stalled",
+    "waiting",
+    "canplay"
+  ] as const
+
+  for (const event of events) {
+    el.addEventListener(event, evaluate)
+  }
+
+  const delayed = window.setTimeout(evaluate, PLAYBACK_MESSAGE_DELAY_MS)
+  const interval = window.setInterval(evaluate, 3000)
+
+  return () => {
+    for (const event of events) {
+      el.removeEventListener(event, evaluate)
+    }
+    window.clearTimeout(delayed)
+    window.clearInterval(interval)
+    if (showTimer) window.clearTimeout(showTimer)
+  }
+}
 
 type StreamsByParticipantId = Record<string, StageStream[]>
 
@@ -109,6 +360,13 @@ function isScreenShareParticipant(p: StageParticipantInfo): boolean {
   )
 }
 
+function isHostStageParticipant(p: StageParticipantInfo): boolean {
+  const role = p.attributes?.role
+  if (role === "host") return true
+  const isHost = p.attributes?.isHost
+  return isHost === "true" || isHost === true
+}
+
 function tileFromParticipant(p: StageParticipantInfo): MeetingParticipantTileView {
   return {
     id: p.id,
@@ -116,7 +374,8 @@ function tileFromParticipant(p: StageParticipantInfo): MeetingParticipantTileVie
     isLocal: p.isLocal,
     isVideoOn: false,
     isAudioMuted: true,
-    isScreenShare: isScreenShareParticipant(p)
+    isScreenShare: isScreenShareParticipant(p),
+    isHost: isHostStageParticipant(p)
   }
 }
 
@@ -194,13 +453,27 @@ export function IvsMeetingLive({
   role = "user",
   permissions,
   footerActions,
+  recording,
   className,
-  ctaColor
+  ctaColor,
+  appearance
 }: IvsMeetingLiveProps) {
   const perms = useMemo(
     () => resolveMeetingPermissions(role, permissions),
     [role, permissions]
   )
+  const stageStyle = useMemo((): CSSProperties | undefined => {
+    if (!appearance?.backgroundColor) return undefined
+    return { backgroundColor: appearance.backgroundColor }
+  }, [appearance?.backgroundColor])
+
+  const footerStyle = useMemo((): CSSProperties | undefined => {
+    const style: CSSProperties = { ...appearance?.footerStyle }
+    if (appearance?.footerBackgroundColor) {
+      style.backgroundColor = appearance.footerBackgroundColor
+    }
+    return Object.keys(style).length > 0 ? style : undefined
+  }, [appearance?.footerBackgroundColor, appearance?.footerStyle])
   // Latest values read by mount-once / async effects without re-subscribing.
   const permsRef = useRef(perms)
   permsRef.current = perms
@@ -210,9 +483,14 @@ export function IvsMeetingLive({
   const [streamsByParticipantId, setStreamsByParticipantId] =
     useState<StreamsByParticipantId>({})
   const [joinError, setJoinError] = useState<string | null>(null)
+  const [localTileMessage, setLocalTileMessage] = useState<MeetingTileMessage | null>(null)
+  const [playbackTileMessages, setPlaybackTileMessages] = useState<
+    Record<string, MeetingTileMessage>
+  >({})
   /** Bumps when local `MediaStream` video tracks change so toolbar reads `localStreamRef` (camera stop/start). */
   const [localMediaVersion, setLocalMediaVersion] = useState(0)
   const [screenShareOn, setScreenShareOn] = useState(false)
+  const [activeSpeakerId, setActiveSpeakerId] = useState<string | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
   // Fullscreen targets just the presenter (screen-share) pane, not the whole shell.
@@ -241,6 +519,10 @@ export function IvsMeetingLive({
   const displayStrategyRef = useRef<MinimalDisplayStageStrategy | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
   const videoEls = useRef(new Map<string, HTMLVideoElement | null>())
+  const videoMonitorCleanupRef = useRef(new Map<string, () => void>())
+  const videoRefCallbacksRef = useRef(
+    new Map<string, { isLocal: boolean; callback: (el: HTMLVideoElement | null) => void }>()
+  )
   const streamsRef = useRef(streamsByParticipantId)
   streamsRef.current = streamsByParticipantId
 
@@ -283,16 +565,70 @@ export function IvsMeetingLive({
   }, [])
 
   const setVideoRef = useCallback(
-    (id: string, el: HTMLVideoElement | null) => {
-      if (el) {
-        videoEls.current.set(id, el)
-        syncVideoElementFromStreams(id)
-      } else {
-        videoEls.current.delete(id)
+    (id: string, el: HTMLVideoElement | null, isLocal = false) => {
+      const prevEl = videoEls.current.get(id)
+
+      if (el === null) {
+        if (prevEl !== undefined) {
+          videoMonitorCleanupRef.current.get(id)?.()
+          videoMonitorCleanupRef.current.delete(id)
+          videoEls.current.delete(id)
+          setPlaybackTileMessages((prev) => {
+            if (!(id in prev)) return prev
+            const { [id]: _, ...rest } = prev
+            return rest
+          })
+        }
+        return
       }
+
+      if (el === prevEl) return
+
+      videoMonitorCleanupRef.current.get(id)?.()
+      videoMonitorCleanupRef.current.delete(id)
+
+      videoEls.current.set(id, el)
+      syncVideoElementFromStreams(id)
+      const cleanup = attachVideoPlaybackMonitor(
+        el,
+        id,
+        isLocal,
+        streamsRef,
+        setPlaybackTileMessages
+      )
+      videoMonitorCleanupRef.current.set(id, cleanup)
     },
     [syncVideoElementFromStreams]
   )
+
+  const bindVideoRef = useCallback(
+    (id: string, isLocal: boolean) => {
+      const cached = videoRefCallbacksRef.current.get(id)
+      if (cached && cached.isLocal === isLocal) {
+        return cached.callback
+      }
+      const callback = (el: HTMLVideoElement | null) => {
+        setVideoRef(id, el, isLocal)
+      }
+      videoRefCallbacksRef.current.set(id, { isLocal, callback })
+      return callback
+    },
+    [setVideoRef]
+  )
+
+  useEffect(() => {
+    const resumePausedVideos = () => {
+      for (const el of videoEls.current.values()) {
+        if (el?.paused) {
+          void el.play().catch(() => {
+            /* autoplay policies */
+          })
+        }
+      }
+    }
+    document.addEventListener("pointerdown", resumePausedVideos)
+    return () => document.removeEventListener("pointerdown", resumePausedVideos)
+  }, [])
 
   useEffect(() => {
     for (const participantId of Object.keys(streamsByParticipantId)) {
@@ -326,6 +662,7 @@ export function IvsMeetingLive({
     }
     localStreamRef.current = ms
     strategyRef.current.publish(ms)
+    setLocalTileMessage(null)
     setLocalMediaVersion((n) => n + 1)
   }, [])
 
@@ -401,6 +738,16 @@ export function IvsMeetingLive({
     const onErr = (err: { message?: string } | unknown) => {
       const msg =
         err && typeof err === "object" && "message" in err ? String(err.message) : String(err)
+      const { canPublishCamera, canPublishMic } = permsRef.current
+      const tileMsg = applyLocalMediaFailure(err instanceof Error ? err : new Error(msg), {
+        camera: canPublishCamera,
+        microphone: canPublishMic
+      })
+      if (tileMsg) {
+        setLocalTileMessage(tileMsg)
+        setJoinError(null)
+        return
+      }
       setJoinError(msg)
     }
 
@@ -420,7 +767,17 @@ export function IvsMeetingLive({
         await acquireAndPublish(canPublishCamera, canPublishMic)
       } catch (e) {
         if (!cancelled) {
-          setJoinError(e instanceof Error ? e.message : String(e))
+          const { canPublishCamera, canPublishMic } = permsRef.current
+          const tileMsg = applyLocalMediaFailure(e, {
+            camera: canPublishCamera,
+            microphone: canPublishMic
+          })
+          if (tileMsg) {
+            setLocalTileMessage(tileMsg)
+            setJoinError(null)
+          } else {
+            setJoinError(e instanceof Error ? e.message : String(e))
+          }
         }
       }
     })()
@@ -442,6 +799,13 @@ export function IvsMeetingLive({
       strategyRef.current = null
       setParticipants([])
       setStreamsByParticipantId({})
+      setLocalTileMessage(null)
+      setPlaybackTileMessages({})
+      videoRefCallbacksRef.current.clear()
+      for (const cleanup of videoMonitorCleanupRef.current.values()) {
+        cleanup()
+      }
+      videoMonitorCleanupRef.current.clear()
       compositeStreamCacheRef.current.clear()
     }
   }, [acquireAndPublish])
@@ -474,10 +838,14 @@ export function IvsMeetingLive({
       return {
         ...p,
         ...flags,
-        audioActivityStream
+        audioActivityStream,
+        tileMessage:
+          p.isLocal && localTileMessage
+            ? localTileMessage
+            : playbackTileMessages[p.id] ?? p.tileMessage
       }
     })
-  }, [participants, streamsByParticipantId])
+  }, [participants, streamsByParticipantId, localTileMessage, playbackTileMessages])
 
   const screenTiles = useMemo(
     () => participantsForGrid.filter((p) => p.isScreenShare),
@@ -487,9 +855,132 @@ export function IvsMeetingLive({
     () => participantsForGrid.filter((p) => !p.isScreenShare),
     [participantsForGrid]
   )
-  const isPresenting = screenTiles.length > 0
 
-  const effectiveCta = ctaColor ?? DEFAULT_IVS_MEETING_CTA
+  const hostCameraTiles = useMemo(
+    () => cameraTiles.filter((p) => p.isHost),
+    [cameraTiles]
+  )
+
+  const isSoloHost = useMemo(() => {
+    if (screenTiles.length > 0) return false
+    if (cameraTiles.length !== 1) return false
+    return Boolean(cameraTiles[0]?.isHost)
+  }, [screenTiles.length, cameraTiles])
+
+  /** 1:1 host + student — keep the host featured (classroom). */
+  const isPinnedHostLayout = useMemo(() => {
+    if (screenTiles.length > 0 || isSoloHost) return false
+    return hostCameraTiles.length === 1 && cameraTiles.length === 2
+  }, [screenTiles.length, isSoloHost, hostCameraTiles.length, cameraTiles.length])
+
+  /** Multiple hosts — switch the big tile to whoever is speaking. */
+  const isMultiHostSpeakerSpotlight = useMemo(() => {
+    if (screenTiles.length > 0 || isSoloHost || isPinnedHostLayout) return false
+    return hostCameraTiles.length >= 2
+  }, [screenTiles.length, isSoloHost, isPinnedHostLayout, hostCameraTiles.length])
+
+  /** 3+ people or co-presenters — active speaker drives the big tile. */
+  const isOpenSpeakerSpotlight = useMemo(() => {
+    if (screenTiles.length > 0 || isSoloHost || isPinnedHostLayout || isMultiHostSpeakerSpotlight) {
+      return false
+    }
+    return cameraTiles.length >= 2
+  }, [
+    screenTiles.length,
+    isSoloHost,
+    isPinnedHostLayout,
+    isMultiHostSpeakerSpotlight,
+    cameraTiles.length
+  ])
+
+  const speakerSpotlightInputs = useMemo(() => {
+    if (isMultiHostSpeakerSpotlight) {
+      return hostCameraTiles.map((p) => ({
+        id: p.id,
+        stream: p.audioActivityStream,
+        isAudioMuted: p.isAudioMuted,
+        isHost: true
+      }))
+    }
+    if (isOpenSpeakerSpotlight) {
+      return cameraTiles.map((p) => ({
+        id: p.id,
+        stream: p.audioActivityStream,
+        isAudioMuted: p.isAudioMuted,
+        isHost: p.isHost
+      }))
+    }
+    return []
+  }, [isMultiHostSpeakerSpotlight, isOpenSpeakerSpotlight, hostCameraTiles, cameraTiles])
+
+  useEffect(() => {
+    if (!isMultiHostSpeakerSpotlight && !isOpenSpeakerSpotlight) {
+      setActiveSpeakerId(null)
+      return
+    }
+
+    return trackActiveSpeaker(speakerSpotlightInputs, setActiveSpeakerId)
+  }, [isMultiHostSpeakerSpotlight, isOpenSpeakerSpotlight, speakerSpotlightInputs])
+
+  const presenterLayout = useMemo(() => {
+    if (screenTiles.length > 0) {
+      return {
+        featuredTiles: screenTiles,
+        sidebarTiles: cameraTiles
+      }
+    }
+    if (isSoloHost) {
+      return {
+        featuredTiles: cameraTiles,
+        sidebarTiles: [] as typeof cameraTiles
+      }
+    }
+    if (isPinnedHostLayout) {
+      const hostTile = hostCameraTiles[0]
+      if (!hostTile) {
+        return { featuredTiles: [] as typeof cameraTiles, sidebarTiles: cameraTiles }
+      }
+      return {
+        featuredTiles: [hostTile],
+        sidebarTiles: cameraTiles.filter((p) => p.id !== hostTile.id)
+      }
+    }
+
+    const spotlightPool = isMultiHostSpeakerSpotlight ? hostCameraTiles : cameraTiles
+    if (isMultiHostSpeakerSpotlight || isOpenSpeakerSpotlight) {
+      const fallbackId =
+        spotlightPool.find((p) => p.isHost)?.id ?? spotlightPool[0]?.id ?? null
+      const featuredId =
+        activeSpeakerId && cameraTiles.some((p) => p.id === activeSpeakerId)
+          ? activeSpeakerId
+          : fallbackId
+      const featuredTile =
+        cameraTiles.find((p) => p.id === featuredId) ??
+        spotlightPool.find((p) => p.id === featuredId) ??
+        spotlightPool[0]
+      if (featuredTile) {
+        return {
+          featuredTiles: [featuredTile],
+          sidebarTiles: cameraTiles.filter((p) => p.id !== featuredTile.id)
+        }
+      }
+    }
+
+    return { featuredTiles: [] as typeof cameraTiles, sidebarTiles: cameraTiles }
+  }, [
+    screenTiles,
+    cameraTiles,
+    hostCameraTiles,
+    isSoloHost,
+    isPinnedHostLayout,
+    isMultiHostSpeakerSpotlight,
+    isOpenSpeakerSpotlight,
+    activeSpeakerId
+  ])
+
+  const isPresenterLayout = presenterLayout.featuredTiles.length > 0
+
+  const effectiveCta = ctaColor ?? appearance?.ctaColor ?? DEFAULT_IVS_MEETING_CTA
 
   const toggleLocalStreamMuted = useCallback((streamType: StreamType, mute: boolean) => {
     if (!localIvsId) return
@@ -543,15 +1034,25 @@ export function IvsMeetingLive({
       })
       const vt = vOnly.getVideoTracks()[0]
       if (!vt) {
-        setJoinError("Camera: no video track from device")
+        setLocalTileMessage({
+          variant: "error",
+          text: "No camera found",
+          hint: "Connect a camera and try again."
+        })
         setLocalMediaVersion((n) => n + 1)
         return
       }
       ms.addTrack(vt)
       strategy.publish(ms)
-      setJoinError(null)
+      setLocalTileMessage(null)
     } catch (e) {
-      setJoinError(e instanceof Error ? e.message : String(e))
+      const tileMsg = applyLocalMediaFailure(e, { camera: true, microphone: false })
+      if (tileMsg) {
+        setLocalTileMessage(tileMsg)
+        setJoinError(null)
+      } else {
+        setJoinError(e instanceof Error ? e.message : String(e))
+      }
     }
     setLocalMediaVersion((n) => n + 1)
   }, [perms.canPublishCamera])
@@ -665,19 +1166,32 @@ export function IvsMeetingLive({
     connect(token)
   }, [token, connect, stopScreenShare])
 
+  const handleVideoLoadedData = useCallback((event: SyntheticEvent<HTMLVideoElement>) => {
+    void event.currentTarget.play().catch(() => {
+      /* autoplay policies; user gesture may be required */
+    })
+  }, [])
+
   const renderVideoSlot = useCallback(
     (id: string) => {
       const isLocal = localIvsId != null && id === localIvsId
       return (
         <video
-          ref={(el) => setVideoRef(id, el)}
+          ref={bindVideoRef(id, isLocal)}
           playsInline
+          autoPlay
           muted={isLocal}
-          className="h-full w-full bg-black"
+          onLoadedData={handleVideoLoadedData}
+          className={cn("h-full w-full", appearance?.videoClassName ?? "bg-black")}
+          style={
+            appearance?.backgroundColor
+              ? { backgroundColor: appearance.backgroundColor }
+              : undefined
+          }
         />
       )
     },
-    [localIvsId, setVideoRef]
+    [appearance?.backgroundColor, appearance?.videoClassName, bindVideoRef, handleVideoLoadedData, localIvsId]
   )
 
   return (
@@ -687,7 +1201,7 @@ export function IvsMeetingLive({
         className
       )}
     >
-      {joinError ? (
+      {joinError && !isMediaPermissionMessage(joinError) ? (
         <p className="shrink-0 text-sm text-red-600" role="alert">
           {joinError}
         </p>
@@ -696,26 +1210,43 @@ export function IvsMeetingLive({
       <MeetingRoom
         session={{ meetingId, roomId: "main" }}
         localParticipant={{ id: participantId, displayName }}
-        className="min-h-0 flex-1 rounded-xl bg-card"
+        className={cn(
+          "min-h-0 flex-1 rounded-xl",
+          !appearance?.backgroundColor && "bg-card",
+          appearance?.roomClassName
+        )}
+        style={stageStyle}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-            {isPresenting ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col gap-3" style={stageStyle}>
+          <div
+            className={cn(
+              "flex min-h-0 min-w-0 flex-1 flex-col gap-3",
+              appearance?.stageClassName
+            )}
+            style={stageStyle}
+          >
+            {isPresenterLayout ? (
+              <div
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col gap-3",
+                  presenterLayout.sidebarTiles.length > 0 && "md:flex-row"
+                )}
+              >
                 <div
                   ref={presenterRef}
                   className={cn(
-                    "relative flex min-h-0 min-w-0 flex-col gap-3 md:flex-[7]",
+                    "relative flex min-h-0 min-w-0 flex-col gap-3",
+                    presenterLayout.sidebarTiles.length > 0 ? "md:flex-[7]" : "flex-1",
                     isFullscreen && "bg-black p-2"
                   )}
                 >
-                  {screenTiles.map((p) => (
+                  {presenterLayout.featuredTiles.map((p) => (
                     <MeetingParticipantTile
                       key={p.id}
                       {...p}
                       ctaColor={effectiveCta}
                       videoSlot={renderVideoSlot(p.id)}
-                      videoFit="contain"
+                      videoFit={p.isScreenShare ? "contain" : "cover"}
                       fill
                       className="min-h-0 flex-1"
                     />
@@ -733,20 +1264,22 @@ export function IvsMeetingLive({
                     )}
                   </button>
                 </div>
-                <div className="flex min-h-0 shrink-0 gap-3 overflow-x-auto md:w-[30%] md:max-w-[340px] md:flex-col md:overflow-y-auto md:overflow-x-visible">
-                  {cameraTiles.map((p) => (
-                    <div key={p.id} className="w-44 shrink-0 md:w-full">
-                      <MeetingParticipantTile
-                        {...p}
-                        ctaColor={effectiveCta}
-                        videoSlot={renderVideoSlot(p.id)}
-                      />
-                    </div>
-                  ))}
-                </div>
+                {presenterLayout.sidebarTiles.length > 0 ? (
+                  <div className="flex min-h-0 shrink-0 gap-3 overflow-x-auto md:w-[30%] md:max-w-[340px] md:flex-col md:overflow-y-auto md:overflow-x-visible">
+                    {presenterLayout.sidebarTiles.map((p) => (
+                      <div key={p.id} className="w-44 shrink-0 md:w-full">
+                        <MeetingParticipantTile
+                          {...p}
+                          ctaColor={effectiveCta}
+                          videoSlot={renderVideoSlot(p.id)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto" style={stageStyle}>
                 <MeetingVideoGrid
                   className="h-full min-h-0"
                   ctaColor={effectiveCta}
@@ -766,8 +1299,17 @@ export function IvsMeetingLive({
             screenShareOn={screenShareOn}
             onToggleScreenShare={handleToggleScreenShare}
             screenShareDisabled={!(displayToken && perms.canShareScreen)}
+            recordingOn={recording?.isRecording}
+            onToggleRecording={
+              recording && perms.canRecord ? () => void recording.onToggle() : undefined
+            }
+            recordingDisabled={!perms.canRecord || recording?.disabled}
+            recordingLoading={recording?.isLoading}
             actions={footerActions}
             onLeave={handleLeave}
+            className={appearance?.footerClassName}
+            style={footerStyle}
+            buttonClassName={appearance?.footerButtonClassName}
           />
         </div>
       </MeetingRoom>
