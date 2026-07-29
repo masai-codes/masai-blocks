@@ -3,6 +3,12 @@
  *
  * Apps mint tokens with matching participant attributes; display / screen-share
  * flows can swap in a different strategy later without changing the shell UI.
+ *
+ * Important IVS rules we follow here:
+ * - Reuse the same `LocalStageStream` instances across `refreshStrategy()` so
+ *   `setMuted()` state is not reset (see IVS publish/subscribe docs).
+ * - Subscribe `AUDIO_ONLY` while a remote's `videoStopped` is true so audio-only
+ *   publishers are heard; upgrade to `AUDIO_VIDEO` when they send live video.
  */
 
 import {
@@ -28,6 +34,14 @@ export class MinimalUserStageStrategy implements StageStrategy {
 
   private publishRequested = false
 
+  private audioStageStream: LocalStageStream | null = null
+
+  private videoStageStream: LocalStageStream | null = null
+
+  private audioTrackId: string | null = null
+
+  private videoTrackId: string | null = null
+
   attachStage(stage: Stage): void {
     this.stage = stage
   }
@@ -40,6 +54,10 @@ export class MinimalUserStageStrategy implements StageStrategy {
 
   unpublish(): void {
     this.publishRequested = false
+    this.audioStageStream = null
+    this.videoStageStream = null
+    this.audioTrackId = null
+    this.videoTrackId = null
     this.stage?.refreshStrategy()
   }
 
@@ -50,20 +68,36 @@ export class MinimalUserStageStrategy implements StageStrategy {
     const out: LocalStageStream[] = []
     const audioTrack = this.mediaStream.getAudioTracks()[0]
     if (audioTrack) {
-      const audioConfig: StageAudioConfiguration = {
-        stereo: true,
-        maxAudioBitrateKbps: AUDIO_MAX_BITRATE_KBPS
+      if (!this.audioStageStream || this.audioTrackId !== audioTrack.id) {
+        const audioConfig: StageAudioConfiguration = {
+          stereo: true,
+          maxAudioBitrateKbps: AUDIO_MAX_BITRATE_KBPS
+        }
+        this.audioStageStream = new LocalStageStream(audioTrack, audioConfig)
+        this.audioTrackId = audioTrack.id
       }
-      out.push(new LocalStageStream(audioTrack, audioConfig))
+      out.push(this.audioStageStream)
+    } else {
+      this.audioStageStream = null
+      this.audioTrackId = null
     }
+
     const videoTrack = this.mediaStream.getVideoTracks()[0]
     if (videoTrack) {
-      const videoConfig: StageVideoConfiguration = {
-        maxFramerate: MAX_FRAMERATE,
-        maxVideoBitrateKbps: CAMERA_MAX_VIDEO_BITRATE_KBPS
+      if (!this.videoStageStream || this.videoTrackId !== videoTrack.id) {
+        const videoConfig: StageVideoConfiguration = {
+          maxFramerate: MAX_FRAMERATE,
+          maxVideoBitrateKbps: CAMERA_MAX_VIDEO_BITRATE_KBPS
+        }
+        this.videoStageStream = new LocalStageStream(videoTrack, videoConfig)
+        this.videoTrackId = videoTrack.id
       }
-      out.push(new LocalStageStream(videoTrack, videoConfig))
+      out.push(this.videoStageStream)
+    } else {
+      this.videoStageStream = null
+      this.videoTrackId = null
     }
+
     return out
   }
 
@@ -79,8 +113,15 @@ export class MinimalUserStageStrategy implements StageStrategy {
     // participant shows up here. Subscribing to both groups is what makes
     // receiving a screen share automatic (no separate receive connection).
     const group = participant.attributes.participantGroup
-    if (group === "user" || group === "display") {
+    if (group === "display") {
       return SubscribeType.AUDIO_VIDEO
+    }
+    if (group === "user") {
+      // Audio-only publishers (mic on, camera off) leave remotes silent if we
+      // always request AUDIO_VIDEO. Match IVS participant metadata instead.
+      return participant.videoStopped
+        ? SubscribeType.AUDIO_ONLY
+        : SubscribeType.AUDIO_VIDEO
     }
     return SubscribeType.NONE
   }

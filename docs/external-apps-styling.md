@@ -35,6 +35,8 @@ Import the same `globals.css` from your root layout or `app/globals.css`. Ensure
 
 The component’s **root** uses `h-full w-full min-h-0 min-w-0` so it fills whatever you wrap it in. Put it inside a sized parent (e.g. `className="h-full min-h-0"` on a flex child, or `h-dvh` / `h-[600px]` on a region) and pass optional `className` on **`IvsMeetingLive`** to merge sizing utilities (`flex-1`, `min-h-0`, etc.) for your layout.
 
+**Props API** (grouped `session` / `capabilities` / `media` / `appearance`, plus `footerActions`): see [registry/components/meeting-room/README.md](../registry/components/meeting-room/README.md).
+
 ## Checklist
 
 - [ ] Root layout/page imports Masai Blocks `app/globals.css` (or a file that imports it).
