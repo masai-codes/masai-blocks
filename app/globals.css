@@ -1,7 +1,15 @@
 @import "tailwindcss";
 @import "../packages/colors/theme.css";
 @import "../registry/styles/masai-typography.css";
+@import "../registry/styles/meeting-tile-audio.css";
 @import "tw-animate-css";
+
+/*
+ * External apps (Vite, CRA, etc.) that `@import` this file must get utilities for
+ * registry components (meeting-room, IVS shell, …). Paths are relative to this file
+ * (`masai-blocks/app/`). See docs/external-apps-styling.md.
+ */
+@source "../registry";
 
 @custom-variant dark (&:is(.dark *));
 

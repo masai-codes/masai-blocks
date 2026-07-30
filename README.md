@@ -21,3 +21,7 @@ This is a template for creating a custom registry using Next.js.
 ## Documentation
 
 Visit the [shadcn documentation](https://ui.shadcn.com/docs/registry) to view the full documentation.
+
+### Consuming registry UI outside this Next app (Vite, other repos)
+
+See [`docs/external-apps-styling.md`](docs/external-apps-styling.md) — import `app/globals.css` so Tailwind scans `registry/` and meeting components stay fully styled.
