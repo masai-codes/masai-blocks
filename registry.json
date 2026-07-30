@@ -514,8 +514,8 @@
       "name": "meeting-room",
       "type": "registry:block",
       "title": "Meeting Room",
-      "description": "Meeting shell, participant video tiles, responsive grid, and control bar (mic/camera/leave). Optional `renderVideoSlot` for real `<video />` from the host.",
-      "dependencies": ["lucide-react"],
+      "description": "Meeting shell, participant tiles, grid, controls, and IvsMeetingLive (Amazon IVS Real-Time stage UI).",
+      "dependencies": ["lucide-react", "amazon-ivs-web-broadcast"],
       "files": [
         {
           "path": "registry/components/meeting-room/index.ts",
@@ -539,6 +539,30 @@
         },
         {
           "path": "registry/components/meeting-room/meeting-controls-bar.tsx",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/ivs-meeting-live.tsx",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/minimal-user-stage-strategy.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/minimal-display-stage-strategy.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/meeting-active-speaker.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/media-quality.ts",
+          "type": "registry:block"
+        },
+        {
+          "path": "registry/components/meeting-room/ivs/meeting-tile-analyze-audio.ts",
           "type": "registry:block"
         }
       ]
